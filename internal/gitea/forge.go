@@ -83,6 +83,7 @@ var (
 	_ forge.Forge        = (*giteaForge)(nil)
 	_ forge.MergeStacker = (*giteaForge)(nil)
 	_ forge.RefKeeper    = (*giteaForge)(nil)
+	_ forge.MergeMarker  = (*giteaForge)(nil)
 )
 
 // StackMerges builds the batch branch in one clone instead of one per member.
@@ -355,6 +356,12 @@ func (f *giteaForge) CancelAutoMerge(ctx context.Context, owner, name string, nu
 
 func (f *giteaForge) MergePR(ctx context.Context, owner, name string, number int64) error {
 	return f.client.MergePR(ctx, owner, name, number)
+}
+
+// MarkMerged closes the issues the PR names. Gitea does not do that for a merge
+// it detects itself, and it detects none unless the repo allows autodetection.
+func (f *giteaForge) MarkMerged(ctx context.Context, owner, name string, number int64, sha string) error {
+	return f.client.MarkPRMerged(ctx, owner, name, number, sha)
 }
 
 // RemoveLabel resolves the label name to its id (Gitea's delete endpoint is

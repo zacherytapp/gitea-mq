@@ -57,6 +57,12 @@ func TestGitea_BatchFlow_Green(t *testing.T) {
 		`{"branch_name":"main","enable_status_check":true,`+
 			`"status_check_contexts":["ci/build","gitea-mq"],"enable_push":true}`)
 
+	api.MustDo(t, "PATCH", "/repos/testuser/"+repoName, `{"allow_manual_merge": true}`)
+	var issue struct {
+		Number int64 `json:"number"`
+	}
+	_ = json.Unmarshal(api.MustDo(t, "POST", "/repos/testuser/"+repoName+"/issues", `{"title": "a bug"}`), &issue)
+
 	type pr struct {
 		n    int64
 		head string
@@ -65,7 +71,7 @@ func TestGitea_BatchFlow_Green(t *testing.T) {
 		api.MustDo(t, "POST", "/repos/testuser/"+repoName+"/contents/"+file,
 			`{"content": "dGVzdA==", "message": "add `+file+`", "new_branch": "`+branch+`"}`)
 		body := api.MustDo(t, "POST", "/repos/testuser/"+repoName+"/pulls",
-			`{"title": "`+branch+`", "head": "`+branch+`", "base": "main"}`)
+			`{"title": "`+branch+`", "head": "`+branch+`", "base": "main", "body": "Closes #`+itoa(issue.Number)+`"}`)
 		var p struct {
 			Number int64 `json:"number"`
 			Head   struct {
@@ -172,11 +178,16 @@ func TestGitea_BatchFlow_Green(t *testing.T) {
 		if err != nil {
 			t.Fatalf("get PR #%d: %v", p.n, err)
 		}
-		// Gitea may or may not flag merged-by-ancestry within the poll budget;
-		// either outcome is fine — what matters is the commits landed.
-		if !got.HasMerged && got.State != "closed" {
-			t.Fatalf("PR #%d still open: merged=%v state=%s", p.n, got.HasMerged, got.State)
+		if !got.HasMerged {
+			t.Fatalf("PR #%d not marked as merged: state=%s", p.n, got.State)
 		}
+	}
+	var linked struct {
+		State string `json:"state"`
+	}
+	_ = json.Unmarshal(api.MustDo(t, "GET", "/repos/testuser/"+repoName+"/issues/"+itoa(issue.Number), ""), &linked)
+	if linked.State != "closed" {
+		t.Fatalf("issue #%d named in the PRs is %s, want closed", issue.Number, linked.State)
 	}
 }
 

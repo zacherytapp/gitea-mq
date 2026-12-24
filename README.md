@@ -136,9 +136,12 @@ Trade-offs and prerequisites:
   `BATCH_MAX` modest if it bothers you.
 - At `GITEA_MQ_BISECT_MAX_STEPS` bisection stops and the remaining PRs are
   retested one at a time, which costs at most one more build per PR.
-- If the forge does not detect a PR as merged within ~10s of the fast-forward,
-  gitea-mq closes it with a "Merged as `<sha>`" comment. A stack is never
-  closed this way.
+- Gitea/Forgejo: allow manual merges in the repository settings, and add the
+  API token's user to the *merge whitelist* if the rule has one. gitea-mq then
+  marks each batched PR as merged, which also closes the issues it names.
+- If a PR is not shown as merged within ~10s of the fast-forward, gitea-mq
+  closes it with a "Merged as `<sha>`" comment. A stack is never closed this
+  way.
 
 ## Draft PRs
 

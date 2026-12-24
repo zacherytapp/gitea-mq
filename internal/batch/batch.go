@@ -935,11 +935,18 @@ func (e *Engine) ejectCurrent(ctx context.Context, b *pg.Batch, reason metrics.R
 	b.CurrentIds = nil
 }
 
-// ensureMergedOrClose waits briefly for the forge to notice the PR's head is
-// reachable from the target branch. If it does not, the PR is closed with a
-// comment carrying the landing SHA. The forge's merge endpoint is never
-// called: that could mint a second merge commit on top of the tested SHA.
+// ensureMergedOrClose marks the PR as merged where the forge can do that, then
+// waits briefly for the forge to show it, or to notice by itself that the PR's
+// head is reachable from the target branch. If it does not, the PR is closed
+// with a comment carrying the landing SHA. The PR is never merged through the
+// forge: that could mint a second merge commit on top of the tested SHA.
 func (e *Engine) ensureMergedOrClose(ctx context.Context, ent *pg.QueueEntry, sha string, batchID int64) {
+	if m, ok := e.Forge.(forge.MergeMarker); ok {
+		if err := m.MarkMerged(ctx, e.Owner, e.Repo, ent.PrNumber, sha); err != nil {
+			// Not allowed, or the forge was faster.
+			slog.Info("could not mark PR as merged, waiting for the forge to notice", "pr", ent.PrNumber, "err", err)
+		}
+	}
 	if e.waitMerged(ctx, ent.PrNumber, cmp.Or(e.MergedPollInterval, 200*time.Millisecond), cmp.Or(e.MergedPollAttempts, 50)) {
 		return
 	}

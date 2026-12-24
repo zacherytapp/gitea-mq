@@ -193,6 +193,12 @@ type RefKeeper interface {
 	ListRefs(ctx context.Context, owner, name, prefix string) (map[string]string, error)
 }
 
+// MergeMarker is optional. MarkMerged records that a PR landed as sha, with the
+// side effects of a merge that the forge skips when it notices one on its own.
+type MergeMarker interface {
+	MarkMerged(ctx context.Context, owner, name string, number int64, sha string) error
+}
+
 // CancelMergeIntent withdraws whatever signal put the PR into the queue:
 // forge-native automerge and, when configured, the merge label.
 func CancelMergeIntent(ctx context.Context, f Forge, owner, name string, number int64, mergeLabel string) error {

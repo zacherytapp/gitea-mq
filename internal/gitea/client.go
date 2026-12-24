@@ -218,6 +218,11 @@ type Client interface {
 	// DELETE /repos/{owner}/{repo}/pulls/{index}/merge
 	CancelAutoMerge(ctx context.Context, owner, repo string, index int64) error
 
+	// MarkPRMerged marks a pull request as merged by a commit that is already
+	// on its base branch.
+	// POST /repos/{owner}/{repo}/pulls/{index}/merge
+	MarkPRMerged(ctx context.Context, owner, repo string, index int64, sha string) error
+
 	// MergePR merges a pull request into its base branch.
 	// POST /repos/{owner}/{repo}/pulls/{index}/merge
 	MergePR(ctx context.Context, owner, repo string, index int64) error

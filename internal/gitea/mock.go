@@ -29,6 +29,7 @@ type MockClient struct {
 	CreateCommitStatusFn        func(ctx context.Context, owner, repo, sha string, status CommitStatus) error
 	CreateCommentFn             func(ctx context.Context, owner, repo string, index int64, body string) error
 	CancelAutoMergeFn           func(ctx context.Context, owner, repo string, index int64) error
+	MarkPRMergedFn              func(ctx context.Context, owner, repo string, index int64, sha string) error
 	MergePRFn                   func(ctx context.Context, owner, repo string, index int64) error
 	RemoveIssueLabelFn          func(ctx context.Context, owner, repo string, index, labelID int64) error
 	ListRepoLabelsFn            func(ctx context.Context, owner, repo string) ([]Label, error)
@@ -81,6 +82,16 @@ func (m *MockClient) CallsTo(method string) []MockCall {
 	}
 
 	return result
+}
+
+func (m *MockClient) MarkPRMerged(ctx context.Context, owner, repo string, index int64, sha string) error {
+	m.record("MarkPRMerged", owner, repo, index, sha)
+
+	if m.MarkPRMergedFn != nil {
+		return m.MarkPRMergedFn(ctx, owner, repo, index, sha)
+	}
+
+	return nil
 }
 
 func (m *MockClient) MergePR(ctx context.Context, owner, repo string, index int64) error {

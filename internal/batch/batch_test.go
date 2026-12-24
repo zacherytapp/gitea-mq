@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -423,6 +424,61 @@ func TestEnsureMergedOrClose_FallsBackToClose(t *testing.T) {
 	}
 	if got := len(f.CallsTo("ClosePR")); got != 1 {
 		t.Fatalf("ClosePR calls = %d, want 1", got)
+	}
+}
+
+// markingForge can also mark a PR as merged, like Gitea.
+type markingForge struct {
+	*forge.MockForge
+	mark func(number int64, sha string) error
+}
+
+func (f markingForge) MarkMerged(_ context.Context, _, _ string, number int64, sha string) error {
+	return f.mark(number, sha)
+}
+
+func TestHandlePass_MarksMerged(t *testing.T) {
+	e, f, _, ctx := setup(t, 10, 20)
+	var mu sync.Mutex
+	marked := map[int64]string{}
+	e.Forge = markingForge{f.MockForge, func(n int64, sha string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if f.target != sha {
+			t.Errorf("PR #%d marked before the target moved", n)
+		}
+		marked[n] = sha
+		return nil
+	}}
+	f.GetPRFn = func(_ context.Context, _, _ string, n int64) (*forge.PR, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return &forge.PR{Number: n, Merged: marked[n] != "", State: "open"}, nil
+	}
+
+	b, _ := e.FormAndBuild(ctx, "main")
+	if err := e.HandlePass(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if len(marked) != 2 || marked[10] != f.target || marked[20] != f.target {
+		t.Fatalf("marked = %v, want both PRs at %q", marked, f.target)
+	}
+	if n := len(f.CallsTo("ClosePR")) + len(f.CallsTo("Comment")); n != 0 {
+		t.Fatalf("ClosePR/Comment called %d times for merged PRs", n)
+	}
+}
+
+func TestHandlePass_MarkMergedRefused(t *testing.T) {
+	e, f, _, ctx := setup(t, 10)
+	f.merged[10] = true // the forge notices by itself
+	e.Forge = markingForge{f.MockForge, func(int64, string) error { return errors.New("not allowed to merge") }}
+
+	b, _ := e.FormAndBuild(ctx, "main")
+	if err := e.HandlePass(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.LandedIds) != 1 || len(f.CallsTo("ClosePR")) != 0 {
+		t.Fatalf("landed = %v, ClosePR calls = %d", b.LandedIds, len(f.CallsTo("ClosePR")))
 	}
 }
 

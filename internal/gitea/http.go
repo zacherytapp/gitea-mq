@@ -653,6 +653,13 @@ func (c *HTTPClient) EditIssueState(ctx context.Context, owner, repo string, ind
 		fmt.Sprintf("edit issue #%d state in %s/%s", index, owner, repo))
 }
 
+// MarkPRMerged creates no commit: sha must already be on the base branch.
+func (c *HTTPClient) MarkPRMerged(ctx context.Context, owner, repo string, index int64, sha string) error {
+	path := fmt.Sprintf("/repos/%s/%s/pulls/%d/merge", owner, repo, index)
+	return c.doDiscard(ctx, http.MethodPost, path, map[string]string{"Do": "manually-merged", "MergeCommitID": sha},
+		fmt.Sprintf("mark PR #%d in %s/%s as merged", index, owner, repo))
+}
+
 // POST /repos/{owner}/{repo}/pulls/{index}/merge
 func (c *HTTPClient) MergePR(ctx context.Context, owner, repo string, index int64) error {
 	path := fmt.Sprintf("/repos/%s/%s/pulls/%d/merge", owner, repo, index)
