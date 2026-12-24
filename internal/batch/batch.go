@@ -940,7 +940,13 @@ func (e *Engine) ejectCurrent(ctx context.Context, b *pg.Batch, reason metrics.R
 // head is reachable from the target branch. If it does not, the PR is closed
 // with a comment carrying the landing SHA. The PR is never merged through the
 // forge: that could mint a second merge commit on top of the tested SHA.
+//
+// A PR that got new commits while its old head landed stays open, as those
+// commits are not on the target branch.
 func (e *Engine) ensureMergedOrClose(ctx context.Context, ent *pg.QueueEntry, sha string, batchID int64) {
+	if e.keepIfPushed(ctx, ent, sha, batchID) {
+		return
+	}
 	if m, ok := e.Forge.(forge.MergeMarker); ok {
 		if err := m.MarkMerged(ctx, e.Owner, e.Repo, ent.PrNumber, sha); err != nil {
 			// Not allowed, or the forge was faster.
@@ -950,12 +956,27 @@ func (e *Engine) ensureMergedOrClose(ctx context.Context, ent *pg.QueueEntry, sh
 	if e.waitMerged(ctx, ent.PrNumber, cmp.Or(e.MergedPollInterval, 200*time.Millisecond), cmp.Or(e.MergedPollAttempts, 50)) {
 		return
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || e.keepIfPushed(ctx, ent, sha, batchID) {
 		return
 	}
 	logutil.WarnIfErr(e.Forge.Comment(ctx, e.Owner, e.Repo, ent.PrNumber,
 		fmt.Sprintf("✅ Merged as `%s` via batch #%d.", sha, batchID)), "post comment failed", "pr", ent.PrNumber)
 	logutil.WarnIfErr(e.Forge.ClosePR(ctx, e.Owner, e.Repo, ent.PrNumber), "close pr failed", "pr", ent.PrNumber)
+}
+
+// keepIfPushed takes an open PR whose head is no longer the landed one out of
+// the queue and says what landed. It reports whether it did.
+func (e *Engine) keepIfPushed(ctx context.Context, ent *pg.QueueEntry, sha string, batchID int64) bool {
+	pr, err := e.Forge.GetPR(ctx, e.Owner, e.Repo, ent.PrNumber)
+	if err != nil || pr == nil || pr.Merged || pr.State == "closed" || pr.HeadSHA == "" || pr.HeadSHA == ent.PrHeadSha {
+		return false
+	}
+	slog.Info("PR got new commits while landing, leaving it open", "pr", ent.PrNumber, "landed", ent.PrHeadSha, "head", pr.HeadSHA)
+	logutil.WarnIfErr(forge.CancelMergeIntent(ctx, e.Forge, e.Owner, e.Repo, ent.PrNumber, e.MergeLabel), "cancel merge intent failed", "pr", ent.PrNumber)
+	logutil.WarnIfErr(e.Forge.Comment(ctx, e.Owner, e.Repo, ent.PrNumber,
+		fmt.Sprintf("⚠️ `%s` landed as `%s` via batch #%d, but newer commits were pushed meanwhile and are not merged. Please re-schedule the merge.",
+			ent.PrHeadSha, sha, batchID)), "post comment failed", "pr", ent.PrNumber)
+	return true
 }
 
 // waitMerged polls until the PR is merged or closed, and reports whether it was.

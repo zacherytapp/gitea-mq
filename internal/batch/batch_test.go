@@ -468,6 +468,40 @@ func TestHandlePass_MarksMerged(t *testing.T) {
 	}
 }
 
+// Commits pushed while the old head lands are not on the target branch, so the
+// PR must not end up merged or closed.
+func TestHandlePass_KeepsPRPushedWhileLanding(t *testing.T) {
+	for _, marks := range []bool{true, false} {
+		t.Run(fmt.Sprintf("marks=%v", marks), func(t *testing.T) {
+			e, f, _, ctx := setup(t, 10)
+			if marks {
+				e.Forge = markingForge{f.MockForge, func(n int64, _ string) error {
+					t.Errorf("PR #%d marked as merged", n)
+					return nil
+				}}
+			}
+			f.GetPRFn = func(_ context.Context, _, _ string, n int64) (*forge.PR, error) {
+				return &forge.PR{Number: n, State: "open", HeadSHA: "newer"}, nil
+			}
+
+			b, _ := e.FormAndBuild(ctx, "main")
+			if err := e.HandlePass(ctx, b); err != nil {
+				t.Fatal(err)
+			}
+			if len(b.LandedIds) != 1 || len(f.CallsTo("ClosePR")) != 0 {
+				t.Fatalf("landed = %v, ClosePR calls = %d", b.LandedIds, len(f.CallsTo("ClosePR")))
+			}
+			if n := len(f.CallsTo("CancelAutoMerge")); n != 1 {
+				t.Fatalf("CancelAutoMerge calls = %d, want 1", n)
+			}
+			c := f.CallsTo("Comment")
+			if len(c) != 1 || !strings.Contains(c[0].Args[3].(string), "not merged") {
+				t.Fatalf("comments = %+v", c)
+			}
+		})
+	}
+}
+
 func TestHandlePass_MarkMergedRefused(t *testing.T) {
 	e, f, _, ctx := setup(t, 10)
 	f.merged[10] = true // the forge notices by itself
